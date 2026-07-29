@@ -6,6 +6,9 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 
 
+CURRENCY_QUANTUM = Decimal("0.01")
+
+
 async def calculate_monthly_revenue(
     tenant_id: str,
     property_id: str,
@@ -41,7 +44,7 @@ async def calculate_monthly_revenue(
 
     revenue_result = await db_session.execute(
         text("""
-            SELECT COALESCE(SUM(total_amount), 0)
+            SELECT COALESCE(SUM(ROUND(total_amount, 2)), 0)
             FROM reservations
             WHERE property_id = :property_id
               AND tenant_id = :tenant_id
@@ -56,7 +59,8 @@ async def calculate_monthly_revenue(
         },
     )
 
-    return Decimal(str(revenue_result.scalar_one()))
+    return Decimal(str(revenue_result.scalar_one())).quantize(CURRENCY_QUANTUM)
+
 
 async def calculate_total_revenue(property_id: str, tenant_id: str) -> Dict[str, Any]:
     """
@@ -72,13 +76,10 @@ async def calculate_total_revenue(property_id: str, tenant_id: str) -> Dict[str,
         
         if db_pool.session_factory:
             async with db_pool.get_session() as session:
-                # Use SQLAlchemy text for raw SQL
-                from sqlalchemy import text
-                
                 query = text("""
-                    SELECT 
+                    SELECT
                         property_id,
-                        SUM(total_amount) as total_revenue,
+                        SUM(ROUND(total_amount, 2)) as total_revenue,
                         COUNT(*) as reservation_count
                     FROM reservations 
                     WHERE property_id = :property_id AND tenant_id = :tenant_id
@@ -92,11 +93,11 @@ async def calculate_total_revenue(property_id: str, tenant_id: str) -> Dict[str,
                 row = result.fetchone()
                 
                 if row:
-                    total_revenue = Decimal(str(row.total_revenue))
+                    total_revenue = Decimal(str(row.total_revenue)).quantize(CURRENCY_QUANTUM)
                     return {
                         "property_id": property_id,
                         "tenant_id": tenant_id,
-                        "total": str(total_revenue),
+                        "total": format(total_revenue, ".2f"),
                         "currency": "USD", 
                         "count": row.reservation_count
                     }
